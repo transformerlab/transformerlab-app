@@ -16,7 +16,7 @@
   </p>
 
   <p>
-    <a href="https://lab.cloud/docs/install/"><strong>⬇️ Install for Individuals</strong></a>
+    <a href="#-quick-start"><strong>⬇️ Install for Individuals</strong></a>
     &nbsp;·&nbsp;
     <a href="https://lab.cloud/for-teams/install"><strong>🏢 Install for Teams</strong></a>
     &nbsp;·&nbsp;
@@ -153,7 +153,7 @@ Open your browser to `http://localhost:8338`.
 |----------|-------------|
 | **macOS** | Apple Silicon (M1/M2/M3/M4) |
 | **Linux** | NVIDIA or AMD GPU |
-| **Windows** | NVIDIA GPU via WSL2 ([setup guide](https://lab.cloud/docs/install/windows-wsl-cuda)) |
+| **Windows** | NVIDIA GPU via WSL2 ([CUDA on WSL setup guide](https://learn.microsoft.com/en-us/windows/ai/directml/gpu-cuda-in-wsl)) |
 
 ---
 
