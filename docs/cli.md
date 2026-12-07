@@ -121,7 +121,7 @@ Base URL defaults to `http://alpha.lab.cloud:8338` and is configurable via `lab 
 
 The CLI uses **API key** auth (not cookies):
 
-1. `lab login` prompts for an API key.
+1. `lab login` opens a browser to obtain an API key. Use `--paste` to enter an existing key interactively, or `--api-key` to pass one directly. Paste mode is automatic over SSH.
 2. The key is validated against `/users/me` on the server.
 3. On success, the key is saved to `~/.lab/credentials` and user info to `~/.lab/config.json`.
 4. All subsequent requests include the key as a Bearer token.

@@ -43,6 +43,7 @@ def test_login_failure(_mock_load, _mock_set_key):
     """Test login failure."""
     result = runner.invoke(app, ["login", "--server", "http://localhost:8338", "--api-key", "bad-key"])
     assert result.exit_code == 1
+    assert "lab config set server <SERVER_URL>" in result.output
 
 
 @patch("transformerlab_cli.commands.logout.delete_api_key", return_value=True)

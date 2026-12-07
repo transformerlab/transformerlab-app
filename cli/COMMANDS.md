@@ -37,20 +37,22 @@ lab status
 
 ### `login`
 
-Log in to Transformer Lab. Prompts for server URL and API key if not provided.
+Log in to Transformer Lab. If `--server` is omitted, the CLI prompts for the server URL. By default, it opens a browser to complete sign-in. Over SSH, it prompts you to paste an API key created in the web interface.
 
 ```bash
-# Interactive login (prompts for server and API key)
+# Interactive browser login
 lab login
 
-# Login with options
+# Login with an existing API key
 lab login --server https://my-server:8338 --api-key YOUR_API_KEY
 ```
 
-| Option      | Description     |
-|-------------|-----------------|
-| `--api-key` | Your API key    |
-| `--server`  | Server URL      |
+| Option         | Description                                              |
+|----------------|----------------------------------------------------------|
+| `--api-key`    | Use an existing API key and skip browser sign-in.         |
+| `--server`     | Set the server URL for login.                            |
+| `--no-browser` | Print the sign-in URL to open manually.                  |
+| `--paste`      | Prompt for an API key. Enabled automatically over SSH.   |
 
 ---
 
@@ -85,18 +87,21 @@ View or set configuration values.
 # View all configuration values
 lab config
 
+# Get a configuration value
+lab config get <key>
+
 # Set a configuration value
-lab config <key> <value>
+lab config set <key> <value>
 
 # Examples
-lab config server http://localhost:8000
-lab config current_experiment my_experiment
+lab config set server http://localhost:8000
+lab config set current_experiment my_experiment
 ```
 
-| Argument | Description            |
-|----------|------------------------|
-| `key`    | Config key to set      |
-| `value`  | Config value to set    |
+| Argument | Description              |
+|----------|--------------------------|
+| `key`    | Config key to get or set |
+| `value`  | Config value to set      |
 
 ---
 

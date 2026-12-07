@@ -95,7 +95,7 @@ def login(
     # Validate the key (works for both paths).
     if not set_api_key(api_key):
         console.print("\n[warning]To change the server URL, run:[/warning]")
-        console.print("[bold]  lab config server <SERVER_URL>[/bold]\n")
+        console.print("[bold]  lab config set server <SERVER_URL>[/bold]\n")
         raise typer.Exit(1)
 
     with console.status("[bold info]Fetching user information...", spinner="dots"):
