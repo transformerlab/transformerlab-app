@@ -1,6 +1,7 @@
 """Vast.ai compute provider implementation."""
 
 import logging
+import math
 import re
 import time
 from typing import Any, Dict, List, Optional, Union
@@ -75,6 +76,8 @@ class VastAIProvider(ComputeProvider):
                 try:
                     delay = float(response.headers.get("Retry-After", 3))
                 except ValueError:
+                    delay = 3.0
+                if not math.isfinite(delay) or delay < 0:
                     delay = 3.0
                 time.sleep(min(delay, 10))
 

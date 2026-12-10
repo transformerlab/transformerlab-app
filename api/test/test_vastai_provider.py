@@ -385,3 +385,34 @@ class TestListInstances:
 
         assert [inst["id"] for inst in instances] == [1]
         mock_sleep.assert_called_once_with(3.0)
+
+    def test_gives_up_after_max_list_retries(self, provider):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": "1"})
+        errors = [requests.exceptions.HTTPError(response=rate_limited) for _ in range(4)]
+
+        with (
+            patch.object(provider, "_make_request", side_effect=errors),
+            patch("transformerlab.compute_providers.vastai.time.sleep") as mock_sleep,
+            pytest.raises(requests.exceptions.HTTPError),
+        ):
+            provider._list_instances()
+
+        assert mock_sleep.call_count == 3
+
+    @pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "-1", "nan"])
+    def test_unusable_retry_after_waits_default(self, provider, retry_after):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": retry_after})
+        page = MagicMock()
+        page.json.return_value = {"instances": [], "next_token": None}
+
+        with (
+            patch.object(
+                provider,
+                "_make_request",
+                side_effect=[requests.exceptions.HTTPError(response=rate_limited), page],
+            ),
+            patch("transformerlab.compute_providers.vastai.time.sleep") as mock_sleep,
+        ):
+            provider._list_instances()
+
+        mock_sleep.assert_called_once_with(3.0)
