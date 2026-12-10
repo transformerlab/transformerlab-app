@@ -1,6 +1,7 @@
 """Vast.ai compute provider implementation."""
 
 import logging
+import math
 import re
 import time
 from typing import Any, Dict, List, Optional, Union
@@ -21,6 +22,10 @@ from .models import (
 logger = logging.getLogger(__name__)
 
 VASTAI_API_BASE_URL = "https://console.vast.ai/api/v0"
+# GET /api/v0/instances/ was retired (410 deprecated_endpoint); listing now lives on v1.
+VASTAI_API_V1_BASE_URL = "https://console.vast.ai/api/v1"
+VASTAI_LIST_PAGE_SIZE = 25
+VASTAI_LIST_MAX_RETRIES = 3
 VASTAI_DEFAULT_IMAGE = "pytorch/pytorch:2.1.0-cuda12.1-cudnn8-runtime"
 VASTAI_DEFAULT_DISK_GB = 50
 VASTAI_RUN_LOGS_PATH = "/workspace/run_logs.txt"
@@ -40,15 +45,56 @@ class VastAIProvider(ComputeProvider):
         endpoint: str,
         json_data: Optional[Dict[str, Any]] = None,
         timeout: int = 30,
+        params: Optional[Dict[str, Any]] = None,
+        base_url: str = VASTAI_API_BASE_URL,
     ) -> requests.Response:
-        url = f"{VASTAI_API_BASE_URL}{endpoint}"
+        url = f"{base_url}{endpoint}"
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.api_key}",
         }
-        response = requests.request(method=method, url=url, json=json_data, headers=headers, timeout=timeout)
+        response = requests.request(
+            method=method, url=url, json=json_data, params=params, headers=headers, timeout=timeout
+        )
         response.raise_for_status()
         return response
+
+    def _get_instances_page(self, params: Dict[str, Any], timeout: int = 30) -> requests.Response:
+        # The v1 list endpoint is rate limited and answers 429 with Retry-After, so paging
+        # or a status poll right after another list call can trip it.
+        attempt = 0
+        while True:
+            try:
+                return self._make_request(
+                    "GET", "/instances/", timeout=timeout, params=params, base_url=VASTAI_API_V1_BASE_URL
+                )
+            except requests.exceptions.HTTPError as exc:
+                response = exc.response
+                if response is None or response.status_code != 429 or attempt >= VASTAI_LIST_MAX_RETRIES:
+                    raise
+                attempt += 1
+                try:
+                    delay = float(response.headers.get("Retry-After", 3))
+                except ValueError:
+                    delay = 3.0
+                if not math.isfinite(delay) or delay < 0:
+                    delay = 3.0
+                time.sleep(min(delay, 10))
+
+    def _list_instances(self) -> List[Dict[str, Any]]:
+        """List all instances via GET /api/v1/instances/, following next_token pages."""
+        instances: List[Dict[str, Any]] = []
+        after_token: Optional[str] = None
+        while True:
+            params: Dict[str, Any] = {"limit": VASTAI_LIST_PAGE_SIZE}
+            if after_token:
+                params["after_token"] = after_token
+            response = self._get_instances_page(params)
+            data = response.json()
+            instances.extend(data.get("instances") or [])
+            after_token = data.get("next_token")
+            if not after_token:
+                return instances
 
     def _parse_accelerators(self, accelerators: str) -> tuple[str, int]:
         """Parse 'GPU_TYPE:COUNT' string into (gpu_type, count)."""
@@ -134,9 +180,7 @@ class VastAIProvider(ComputeProvider):
                 del self._cluster_name_to_instance_id[cluster_name]
 
         try:
-            response = self._make_request("GET", "/instances/")
-            data = response.json()
-            instances = data.get("instances", []) if isinstance(data, dict) else data
+            instances = self._list_instances()
             for instance in instances:
                 if instance.get("label") == cluster_name:
                     instance_id = instance.get("id")
@@ -284,9 +328,7 @@ class VastAIProvider(ComputeProvider):
 
     def list_clusters(self) -> List[ClusterStatus]:
         try:
-            response = self._make_request("GET", "/instances/")
-            data = response.json()
-            instances = data.get("instances", []) if isinstance(data, dict) else data
+            instances = self._list_instances()
             result = []
             for inst in instances:
                 name = inst.get("label") or f"instance-{inst.get('id', 'unknown')}"
@@ -465,7 +507,7 @@ class VastAIProvider(ComputeProvider):
 
     def check(self) -> tuple[bool, str | None]:
         try:
-            self._make_request("GET", "/instances/", timeout=5)
+            self._get_instances_page({"limit": 1}, timeout=5)
             return True, None
         except Exception as exc:
             reason = f"Vast.ai provider check failed: {exc}"

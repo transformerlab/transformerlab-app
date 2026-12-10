@@ -316,3 +316,103 @@ class TestFindInstanceByName:
         assert instance is not None
         assert instance["id"] == 123
         assert instance["label"] == "my-cluster"
+
+
+class TestListInstances:
+    def test_uses_v1_endpoint_and_follows_next_token(self, provider):
+        page1 = MagicMock()
+        page1.json.return_value = {"instances": [{"id": 1, "label": "a"}], "next_token": "tok1"}
+        page2 = MagicMock()
+        page2.json.return_value = {"instances": [{"id": 2, "label": "b"}], "next_token": None}
+
+        with patch.object(provider, "_make_request", side_effect=[page1, page2]) as mock_make_request:
+            instances = provider._list_instances()
+
+        assert [inst["id"] for inst in instances] == [1, 2]
+        first, second = mock_make_request.call_args_list
+        assert first.args == ("GET", "/instances/")
+        assert first.kwargs["base_url"] == "https://console.vast.ai/api/v1"
+        assert "after_token" not in first.kwargs["params"]
+        assert second.kwargs["params"]["after_token"] == "tok1"
+
+    def test_list_clusters_returns_instances_from_all_pages(self, provider):
+        page1 = MagicMock()
+        page1.json.return_value = {
+            "instances": [{"id": 1, "label": "a", "actual_status": "running"}],
+            "next_token": "tok1",
+        }
+        page2 = MagicMock()
+        page2.json.return_value = {
+            "instances": [{"id": 2, "label": "b", "actual_status": "loading"}],
+            "next_token": None,
+        }
+
+        with patch.object(provider, "_make_request", side_effect=[page1, page2]):
+            clusters = provider.list_clusters()
+
+        assert [c.cluster_name for c in clusters] == ["a", "b"]
+        assert provider._cluster_name_to_instance_id == {"a": 1, "b": 2}
+
+    def test_find_instance_by_name_searches_v1_list(self, provider):
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"instances": [{"id": 7, "label": "my-cluster"}], "next_token": None}
+
+        with patch.object(provider, "_make_request", return_value=mock_resp) as mock_make_request:
+            instance = provider._find_instance_by_name("my-cluster")
+
+        assert instance["id"] == 7
+        assert mock_make_request.call_args.kwargs["base_url"] == "https://console.vast.ai/api/v1"
+
+    def test_check_uses_v1_endpoint(self, provider):
+        with patch.object(provider, "_make_request") as mock_req:
+            provider.check()
+        assert mock_req.call_args.kwargs["base_url"] == "https://console.vast.ai/api/v1"
+
+    def test_retries_list_after_rate_limit(self, provider):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": "3"})
+        page = MagicMock()
+        page.json.return_value = {"instances": [{"id": 1, "label": "a"}], "next_token": None}
+
+        with (
+            patch.object(
+                provider,
+                "_make_request",
+                side_effect=[requests.exceptions.HTTPError(response=rate_limited), page],
+            ),
+            patch("transformerlab.compute_providers.vastai.time.sleep") as mock_sleep,
+        ):
+            instances = provider._list_instances()
+
+        assert [inst["id"] for inst in instances] == [1]
+        mock_sleep.assert_called_once_with(3.0)
+
+    def test_gives_up_after_max_list_retries(self, provider):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": "1"})
+        errors = [requests.exceptions.HTTPError(response=rate_limited) for _ in range(4)]
+
+        with (
+            patch.object(provider, "_make_request", side_effect=errors),
+            patch("transformerlab.compute_providers.vastai.time.sleep") as mock_sleep,
+            pytest.raises(requests.exceptions.HTTPError),
+        ):
+            provider._list_instances()
+
+        assert mock_sleep.call_count == 3
+
+    @pytest.mark.parametrize("retry_after", ["Wed, 21 Oct 2026 07:28:00 GMT", "-1", "nan"])
+    def test_unusable_retry_after_waits_default(self, provider, retry_after):
+        rate_limited = MagicMock(status_code=429, headers={"Retry-After": retry_after})
+        page = MagicMock()
+        page.json.return_value = {"instances": [], "next_token": None}
+
+        with (
+            patch.object(
+                provider,
+                "_make_request",
+                side_effect=[requests.exceptions.HTTPError(response=rate_limited), page],
+            ),
+            patch("transformerlab.compute_providers.vastai.time.sleep") as mock_sleep,
+        ):
+            provider._list_instances()
+
+        mock_sleep.assert_called_once_with(3.0)
